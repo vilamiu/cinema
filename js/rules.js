@@ -79,7 +79,7 @@ export const HARD_RULES = [
   { id: 'uscomedy', label: 'USA comedy', note: 'US-led production whose main genre is Comedy.' },
   { id: 'horror', label: 'Horror and gore', note: 'Gore, slasher or serial-killer horror always out; plain horror out unless it reads as psychological (then flagged).' },
   { id: 'depp', label: 'Johnny Depp', note: 'In the top-billed cast.' },
-  { id: 'disliked', label: 'Actors you dislike', note: 'Anyone on your dislike list in the top-billed cast (first six names). Add people with “Dislike” on their page.' },
+  { id: 'disliked', label: 'Actors you dislike', note: 'Hidden when someone on your dislike list is one of the two leads. In a supporting role they only get a warning and the film sits lower. Add people with “Dislike” on their page.' },
   { id: 'crowe', label: 'Russell Crowe leads', note: 'Inference from "a mid actor": hidden when he is one of the two leads.' },
   { id: 'cancelled', label: 'Series cancelled after one season', note: 'Status "Canceled" with a single season.' },
   { id: 'veto', label: 'Your own-data veto', note: '3+ rated in a group (country, director, lead actor, genre lane) and none reached 8, or a director/lead averaging under 6.' },
@@ -174,8 +174,11 @@ export function evaluate(f, profile, verdicts, off = new Set(), ctx = {}) {
   if (on('depp') && castIds.slice(0, 6).includes(85)) hide.push({ id: 'depp', text: 'Johnny Depp in the cast' });
   if (on('disliked')) {
     const bad = dislikedIds();
-    const who = (f.cast || []).slice(0, 6).find(c => bad.has(c.id));
-    if (who) hide.push({ id: 'disliked', text: `${who.name} in the cast (on your dislike list)` });
+    const cast = (f.cast || []).slice(0, 6);
+    const lead = cast.slice(0, 2).find(c => bad.has(c.id));
+    const support = cast.slice(2).find(c => bad.has(c.id));
+    if (lead) hide.push({ id: 'disliked', text: `${lead.name} leads (on your dislike list)` });
+    else if (support) flags.push(`${support.name} in a supporting role (on your dislike list)`);
   }
   if (on('crowe') && castIds.slice(0, 2).includes(934)) hide.push({ id: 'crowe', text: 'Russell Crowe leads' });
 

@@ -331,7 +331,7 @@ function actorListButtons(p) {
   wrap.append(
     h('button.btn.small' + (fav ? '.on' : ''), { type: 'button', 'aria-pressed': String(fav), onclick: flip('fav', fav, `${p.name} added to favourite actors`, `${p.name} removed from favourite actors`) },
       icons.star(fav), fav ? 'Favourite actor' : 'Favourite'),
-    h('button.btn.small.danger' + (bad ? '.on' : ''), { type: 'button', 'aria-pressed': String(bad), onclick: flip('dislike', bad, `${p.name} added to disliked actors: their films are now hidden`, `${p.name} removed from disliked actors`) },
+    h('button.btn.small.danger' + (bad ? '.on' : ''), { type: 'button', 'aria-pressed': String(bad), onclick: flip('dislike', bad, `${p.name} added to disliked actors: films they lead are now hidden`, `${p.name} removed from disliked actors`) },
       icons.ban(), bad ? 'Disliked actor' : 'Dislike'));
   return wrap;
 }
@@ -420,7 +420,7 @@ async function peopleView(q, live) {
       ? 'Directors behind your most promising films, none of whose work you have rated.'
       : 'Leads of your most promising films whom you haven\'t rated or put on a list.'), newWrap),
     yours.length ? section(`Your best ${title.toLowerCase()}`, null, h('p.note', 'From your ratings: average 7.5 or higher across 2 or more titles.'), yoursGrid) : null,
-    role === 'actor' ? section('Actors you dislike', null, h('p.note', 'Films with any of them in the top-billed cast are hidden from every list.'), bads.length ? badGrid
+    role === 'actor' ? section('Actors you dislike', null, h('p.note', 'Films they lead are hidden. Where they only have a supporting role, the film stays, with a warning, lower in the list.'), bads.length ? badGrid
       : h('p.empty', isAdmin() ? 'None yet. Open any actor and tap “Dislike”.' : 'No disliked actors picked yet.')) : null);
   crumbs([title, null]);
 
