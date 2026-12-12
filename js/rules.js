@@ -4,6 +4,7 @@
 // A "flag" only adds a warning badge.
 
 import { norm } from './util.js';
+import { favIds } from './store.js';
 import { tasteOf, tier } from './taste.js';
 
 // ---------- Do-not-suggest list (skill, 2026-10-24) ----------
@@ -100,7 +101,8 @@ export function vetoCheck(f, profile) {
   const countries = f.countries || [];
   for (const c of countries) { const g = look('c:' + c); test(g, 'lane'); if (g) out.info.push(g); }
   for (const d of f.directors || []) { const g = look('d:' + norm(d.name)); test(g, 'person'); if (g) out.info.push(g); }
-  for (const a of (f.cast || []).slice(0, 3)) { const g = look('a:' + norm(a.name)); test(g, 'person'); if (g) out.info.push(g); }
+  const fav = favIds();
+  for (const a of (f.cast || []).slice(0, 3)) { const g = look('a:' + norm(a.name)); if (!fav.has(a.id)) test(g, 'person'); if (g) out.info.push(g); }
   const dec = f.year ? Math.floor(f.year / 10) * 10 : null;
   const gnames = imdbGenres(f.genres || []);
   for (const c of countries.slice(0, 2)) for (const gn of gnames) {
