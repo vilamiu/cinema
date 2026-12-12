@@ -1,6 +1,6 @@
 // Cinema: router, views, header search, trail.
 import { h, debounce, fmtRuntime, fmtVotes, countryName, demonym, genreName, DECADES, MOVIE_GENRES, TV_GENRES, norm } from './util.js';
-import { store, verdicts, setVerdict, settings, setSettings, rulesOff, setRuleOff, onVerdictWrite, favourites, favIds, setFavourite } from './store.js';
+import { store, verdicts, setVerdict, settings, setSettings, rulesOff, setRuleOff, onVerdictWrite, actorList, actorIds, setInActorList } from './store.js';
 import * as tmdb from './tmdb.js';
 import { AuthError, hasKey, img } from './tmdb.js';
 import { evaluate, HARD_RULES, imdbGenres } from './rules.js';
@@ -321,15 +321,19 @@ async function topPromising(want, cap, live, onUpdate) {
 }
 
 // Favourite actor toggle (admin); the viewer only sees whether an actor is a favourite.
-function favButton(p) {
-  const on = favIds().has(p.id);
-  if (!isAdmin()) return on ? h('span.chip.solid', icons.star(true), 'Favourite actor') : null;
-  const btn = h('button.btn.small' + (on ? '.on' : ''), { type: 'button', 'aria-pressed': String(on), onclick: () => {
-    setFavourite(p, !on);
-    toast(on ? `${p.name} removed from favourite actors` : `${p.name} added to favourite actors`);
-    btn.replaceWith(favButton(p));
-  } }, icons.star(on), on ? 'Favourite actor' : 'Add to favourite actors');
-  return btn;
+// Favourite / Dislike toggles (admin); the viewer only sees which list an actor is on.
+function actorListButtons(p) {
+  const fav = actorIds('fav').has(p.id), bad = actorIds('dislike').has(p.id);
+  if (!isAdmin()) return fav ? h('span.chip.solid', icons.star(true), 'Favourite actor') : bad ? h('span.chip.solid', icons.ban(), 'Disliked actor') : null;
+  const wrap = h('span.row');
+  // re-render the page so the filmography reflects the change (a disliked actor's films are hidden at once)
+  const flip = (kind, on, msgOn, msgOff) => () => { setInActorList(kind, p, !on); toast(on ? msgOff : msgOn); route(); };
+  wrap.append(
+    h('button.btn.small' + (fav ? '.on' : ''), { type: 'button', 'aria-pressed': String(fav), onclick: flip('fav', fav, `${p.name} added to favourite actors`, `${p.name} removed from favourite actors`) },
+      icons.star(fav), fav ? 'Favourite actor' : 'Favourite'),
+    h('button.btn.small.danger' + (bad ? '.on' : ''), { type: 'button', 'aria-pressed': String(bad), onclick: flip('dislike', bad, `${p.name} added to disliked actors: their films are now hidden`, `${p.name} removed from disliked actors`) },
+      icons.ban(), bad ? 'Disliked actor' : 'Dislike'));
+  return wrap;
 }
 
 // ---------------- Start pages: Actors / Directors / Films ----------------
@@ -401,28 +405,34 @@ async function peopleView(q, live) {
   // Directors: from ratings (a 10 says something about its director). Actors: picked by hand on their pages.
   const yours = role === 'director' ? peopleFromRatings(role).filter(g => g.n >= 2 && g.avg >= 7.5).sort((a, b) => b.n8 - a.n8 || b.avg - a.avg).slice(0, 24) : [];
   const yoursGrid = h('div.grid.people', yours.map(g => personCard(g, `avg ${g.avg.toFixed(1)} · ${g.n} rated`, as)));
-  const favs = role === 'actor' ? favourites().slice().sort((a, b) => a.name.localeCompare(b.name)) : [];
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const favs = role === 'actor' ? actorList('fav').slice().sort(byName) : [];
   const favGrid = h('div.grid.people', favs.map(g => personCard(g, null, as)));
+  const bads = role === 'actor' ? actorList('dislike').slice().sort(byName) : [];
+  const badGrid = h('div.grid.people', bads.map(g => personCard(g, null, as)));
   const newWrap = h('div.section', loading('Reading your most promising films (first time takes a moment)'));
   show(
     h('h1.h-display', title),
     inlineSearch({ placeholder: role === 'director' ? 'Search a director' : 'Search an actor', mode: role }),
     role === 'actor' ? section('Your favourite actors', null, favs.length ? favGrid
-      : h('p.empty', isAdmin() ? 'None yet. Open any actor and tap “Add to favourite actors”.' : 'No favourite actors picked yet.')) : null,
+      : h('p.empty', isAdmin() ? 'None yet. Open any actor and tap “Favourite”.' : 'No favourite actors picked yet.')) : null,
     section('New to you', null, h('p.note', role === 'director'
       ? 'Directors behind your most promising films, none of whose work you have rated.'
-      : 'Leads of your most promising films whom you haven\'t rated or picked as a favourite.'), newWrap),
-    yours.length ? section(`Your best ${title.toLowerCase()}`, `${yours.length}`, h('p.note', 'From your ratings: average 7.5 or higher across 2 or more titles.'), yoursGrid) : null);
+      : 'Leads of your most promising films whom you haven\'t rated or put on a list.'), newWrap),
+    yours.length ? section(`Your best ${title.toLowerCase()}`, null, h('p.note', 'From your ratings: average 7.5 or higher across 2 or more titles.'), yoursGrid) : null,
+    role === 'actor' ? section('Actors you dislike', null, h('p.note', 'Films with any of them in the top-billed cast are hidden from every list.'), bads.length ? badGrid
+      : h('p.empty', isAdmin() ? 'None yet. Open any actor and tap “Dislike”.' : 'No disliked actors picked yet.')) : null);
   crumbs([title, null]);
 
   withPhotos(yours).then(ps => { if (live()) yoursGrid.replaceChildren(...ps.map(g => personCard(g, `avg ${g.avg.toFixed(1)} · ${g.n} rated`, as))); });
-  if (favs.length) withPhotos(favs).then(ps => { if (live()) favGrid.replaceChildren(...ps.map(g => personCard({ ...g, profile_path: g.profile_path || favs.find(x => x.id === g.id)?.profile_path, name: g.country ? `${g.name}, ${g.country}` : g.name }, null, as))); });
+  const fill = (list, grid) => { if (list.length) withPhotos(list).then(ps => { if (live()) grid.replaceChildren(...ps.map(g => personCard({ ...g, profile_path: g.profile_path || list.find(x => x.id === g.id)?.profile_path, name: g.country ? `${g.name}, ${g.country}` : g.name }, null, as))); }); };
+  fill(favs, favGrid); fill(bads, badGrid);
 
   if (!tasteData()?.total) { newWrap.replaceChildren(h('p.empty', 'No taste data loaded.')); return; }
   const top = await topPromising(70, 240, live);
   if (!top) return;
   const known = new Set(getProfile().entries.flatMap(e => role === 'director' ? (e.directorRefs || []).map(d => d.id) : (e.castRefs || []).slice(0, 6).map(c => c.id)));
-  if (role === 'actor') favIds().forEach(id => known.add(id));
+  if (role === 'actor') [...actorIds('fav'), ...actorIds('dislike')].forEach(id => known.add(id));
   const agg = new Map();
   for (const x of top) {
     const ppl = role === 'director' ? x.f.directors : x.f.cast.slice(0, 3);
@@ -670,7 +680,7 @@ async function personView(id, q, live) {
       (p.biography || '').length > 320 ? h('button.linkbtn', { type: 'button', onclick: (e) => { bio.classList.toggle('open'); e.target.textContent = bio.classList.contains('open') ? 'Less' : 'Read more'; } }, 'Read more') : null,
       yourLine,
       h('div.row',
-        roles.acting.length ? favButton(p) : null,
+        roles.acting.length ? actorListButtons(p) : null,
         p.external_ids?.imdb_id ? h('a.chip', { href: `https://www.imdb.com/name/${p.external_ids.imdb_id}/`, target: '_blank', rel: 'noopener' }, 'IMDb', icons.ext()) : null)));
 
   const tabs = h('div.seg', { role: 'tablist' });

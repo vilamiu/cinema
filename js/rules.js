@@ -4,7 +4,7 @@
 // A "flag" only adds a warning badge.
 
 import { norm } from './util.js';
-import { favIds } from './store.js';
+import { favIds, dislikedIds } from './store.js';
 import { tasteOf, tier } from './taste.js';
 
 // ---------- Do-not-suggest list (skill, 2026-10-24) ----------
@@ -79,6 +79,7 @@ export const HARD_RULES = [
   { id: 'uscomedy', label: 'USA comedy', note: 'US-led production whose main genre is Comedy.' },
   { id: 'horror', label: 'Horror and gore', note: 'Gore, slasher or serial-killer horror always out; plain horror out unless it reads as psychological (then flagged).' },
   { id: 'depp', label: 'Johnny Depp', note: 'In the top-billed cast.' },
+  { id: 'disliked', label: 'Actors you dislike', note: 'Anyone on your dislike list in the top-billed cast (first six names). Add people with “Dislike” on their page.' },
   { id: 'crowe', label: 'Russell Crowe leads', note: 'Inference from "a mid actor": hidden when he is one of the two leads.' },
   { id: 'cancelled', label: 'Series cancelled after one season', note: 'Status "Canceled" with a single season.' },
   { id: 'veto', label: 'Your own-data veto', note: '3+ rated in a group (country, director, lead actor, genre lane) and none reached 8, or a director/lead averaging under 6.' },
@@ -171,6 +172,11 @@ export function evaluate(f, profile, verdicts, off = new Set(), ctx = {}) {
   }
 
   if (on('depp') && castIds.slice(0, 6).includes(85)) hide.push({ id: 'depp', text: 'Johnny Depp in the cast' });
+  if (on('disliked')) {
+    const bad = dislikedIds();
+    const who = (f.cast || []).slice(0, 6).find(c => bad.has(c.id));
+    if (who) hide.push({ id: 'disliked', text: `${who.name} in the cast (on your dislike list)` });
+  }
   if (on('crowe') && castIds.slice(0, 2).includes(934)) hide.push({ id: 'crowe', text: 'Russell Crowe leads' });
 
   if (on('cancelled') && f.type === 'tv' && /cancel/i.test(f.status || '') && f.seasons === 1) hide.push({ id: 'cancelled', text: 'Cancelled after one season' });
@@ -196,6 +202,6 @@ export function evaluate(f, profile, verdicts, off = new Set(), ctx = {}) {
 export function summarizeHidden(evals) {
   const counts = new Map();
   for (const e of evals) for (const h of e.hide.slice(0, 1)) counts.set(h.id, (counts.get(h.id) || 0) + 1);
-  const label = { rated: 'rated', verdict: 'not for me', dns: 'do-not-suggest', iran: 'Iranian', india: 'Indian', spain: 'Spanish', mideast: 'Middle East', superhero: 'superhero', uscomedy: 'US comedy', horror: 'horror', depp: 'Depp', crowe: 'Crowe', cancelled: 'cancelled', veto: 'your data' };
+  const label = { rated: 'rated', verdict: 'not for me', dns: 'do-not-suggest', iran: 'Iranian', india: 'Indian', spain: 'Spanish', mideast: 'Middle East', superhero: 'superhero', uscomedy: 'US comedy', horror: 'horror', depp: 'Depp', disliked: 'disliked cast', crowe: 'Crowe', cancelled: 'cancelled', veto: 'your data' };
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([id, n]) => `${n} ${label[id] || id}`).join(' · ');
 }

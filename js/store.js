@@ -45,17 +45,25 @@ export function setSettings(patch) { const s = { ...settings(), ...patch }; stor
 export function rulesOff() { return new Set(store.get('rulesOff', [])); }
 export function setRuleOff(id, off) { const s = rulesOff(); off ? s.add(id) : s.delete(id); store.set('rulesOff', [...s]); }
 
-// ---- Favourite actors: picked by hand. Ratings can't tell whether he liked the actors or the film. ----
-const favHooks = new Set();
-let favCache = null;
-export function onFavouritesWrite(fn) { favHooks.add(fn); return () => favHooks.delete(fn); }
-export function favourites() { return store.get('favActors', []); }
-export function favIds() { return favCache ||= new Set(favourites().map(x => x.id)); }
-export function replaceFavourites(list) { store.set('favActors', list); favCache = null; }
-export function setFavourite(p, on) {
-  const list = favourites().filter(x => x.id !== p.id);
-  if (on) list.push({ id: p.id, name: p.name, profile_path: p.profile_path || null, at: new Date().toISOString() });
-  replaceFavourites(list);
-  favHooks.forEach(fn => fn(list));
-  return list;
+// ---- Actor lists picked by hand: favourites and dislikes. Ratings can't tell whether he liked the cast or the film.
+// A person is on at most one of the two lists.
+export const ACTOR_LISTS = { fav: 'favActors', dislike: 'dislikedActors' };
+const listHooks = new Set();
+const listCache = {};
+export function onActorListWrite(fn) { listHooks.add(fn); return () => listHooks.delete(fn); }   // fn(kind, list)
+export function actorList(kind) { return store.get(ACTOR_LISTS[kind], []); }
+export function actorIds(kind) { return listCache[kind] ||= new Set(actorList(kind).map(x => x.id)); }
+export function replaceActorList(kind, list) { store.set(ACTOR_LISTS[kind], list); listCache[kind] = null; }
+export function setInActorList(kind, p, on) {
+  for (const k of Object.keys(ACTOR_LISTS)) {
+    const before = actorList(k);
+    const list = before.filter(x => x.id !== p.id);
+    if (k === kind && on) list.push({ id: p.id, name: p.name, profile_path: p.profile_path || null, at: new Date().toISOString() });
+    if (k !== kind && list.length === before.length) continue;
+    replaceActorList(k, list);
+    listHooks.forEach(fn => fn(k, list));
+  }
 }
+export const favourites = () => actorList('fav');
+export const favIds = () => actorIds('fav');
+export const dislikedIds = () => actorIds('dislike');

@@ -3,7 +3,7 @@
 //   may only add or remove "watchlist" entries. Firestore security rules enforce this server-side.
 // - shared/config: the TMDB token, so a signed-in viewer never has to paste one.
 // Sign-in reuses the Google ID token from the gate (signInWithCredential), so there is a single Google prompt.
-import { store, verdicts, replaceVerdicts, onVerdictWrite, favourites, replaceFavourites, onFavouritesWrite } from './store.js';
+import { store, verdicts, replaceVerdicts, onVerdictWrite, ACTOR_LISTS, actorList, replaceActorList, onActorListWrite } from './store.js';
 
 const V = '10.12.2';
 const CDN = `https://www.gstatic.com/firebasejs/${V}/`;
@@ -55,25 +55,27 @@ export async function startCloud(userRole) {
     (value ? F.setDoc(ref, clean(value)) : F.deleteDoc(ref)).catch(e => console.warn('save failed', key, e));
   });
 
-  const favRef = F.doc(db, 'shared', 'favourites');
-  onFavouritesWrite((list) => {
-    if (role === 'admin') F.setDoc(favRef, { actors: list.map(clean) }).catch(e => console.warn('favourites save failed', e));
+  // Hand-picked actor lists: shared/favourites and shared/disliked, { actors: [...] }. Admin writes, both read.
+  const DOCS = { fav: 'favourites', dislike: 'disliked' };
+  const listRef = (kind) => F.doc(db, 'shared', DOCS[kind]);
+  onActorListWrite((kind, list) => {
+    if (role === 'admin') F.setDoc(listRef(kind), { actors: list.map(clean) }).catch(e => console.warn(kind + ' list save failed', e));
   });
-  const favReady = new Promise((resolve) => {
+  const listsReady = Promise.all(Object.keys(ACTOR_LISTS).map(kind => new Promise((resolve) => {
     let first = true;
-    F.onSnapshot(favRef, (snap) => {
+    F.onSnapshot(listRef(kind), (snap) => {
       const remote = snap.exists() ? (snap.data().actors || []) : null;
       if (first) {
         first = false;
-        if (!remote && role === 'admin' && favourites().length) F.setDoc(favRef, { actors: favourites().map(clean) }).catch(e => console.warn('favourites upload failed', e));
-        else replaceFavourites(remote || []);
+        if (!remote && role === 'admin' && actorList(kind).length) F.setDoc(listRef(kind), { actors: actorList(kind).map(clean) }).catch(e => console.warn(kind + ' list upload failed', e));
+        else replaceActorList(kind, remote || []);
         resolve();
         return;
       }
-      replaceFavourites(remote || []);
+      replaceActorList(kind, remote || []);
       listeners.forEach(fn => fn());
-    }, (e) => { console.warn('favourites sync stopped', e); resolve(); });
-  });
+    }, (e) => { console.warn(kind + ' list sync stopped', e); resolve(); });
+  })));
 
   await new Promise((resolve) => {
     F.onSnapshot(F.collection(db, 'verdicts'), (qs) => {
@@ -97,7 +99,7 @@ export async function startCloud(userRole) {
       listeners.forEach(fn => fn());
     }, (e) => { console.warn('sync stopped', e); resolve(); });
   });
-  await favReady;
+  await listsReady;
 }
 
 export async function publishKey(key) {
