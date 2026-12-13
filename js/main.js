@@ -1,5 +1,5 @@
 // Cinema: router, views, header search, trail.
-import { h, debounce, fmtRuntime, fmtVotes, countryName, demonym, genreName, DECADES, MOVIE_GENRES, TV_GENRES, norm } from './util.js';
+import { h, debounce, fmtRuntime, fmtVotes, countryName, demonym, genreName, DECADES, MOVIE_GENRES, TV_GENRES, norm, isTheme, withThemes } from './util.js';
 import { store, verdicts, setVerdict, settings, setSettings, rulesOff, setRuleOff, onVerdictWrite, actorList, actorIds, setInActorList } from './store.js';
 import * as tmdb from './tmdb.js';
 import { AuthError, hasKey, img } from './tmdb.js';
@@ -748,7 +748,8 @@ async function discoverView(q, live) {
   const state = { type, genre, country, decade, sort, keyword, kwname, anim };
   const set = (patch) => go('/discover', { ...state, ...patch });
 
-  const titleParts = [country && demonym(country), genre && genreName(+genre), decade && decade + 's', kwname && `“${kwname}”`].filter(Boolean);
+  const theme = isTheme(genre) ? genre : '';
+  const titleParts = [country && demonym(country), genre && genreName(genre), decade && decade + 's', kwname && `“${kwname}”`].filter(Boolean);
   const heading = (titleParts.join(' ') || 'Everything') + (type === 'tv' ? ' series' : ' films');
   document.title = heading + ' · Cinema';
 
@@ -756,7 +757,7 @@ async function discoverView(q, live) {
   if (!live()) return;
   const prof = getProfile();
   const mineC = [...prof.groups.values()].filter(g => g.key.startsWith('c:')).map(g => g.key.slice(2)).sort(byCountryName);
-  const gList = type === 'tv' ? TV_GENRES : MOVIE_GENRES;
+  const gList = withThemes(type === 'tv' ? TV_GENRES : MOVIE_GENRES);
 
   const controls = h('div.controls',
     h('div.seg', [['movie', 'Films'], ['tv', 'Series']].map(([v, l]) => h('button' + (type === v ? '.on' : ''), { type: 'button', onclick: () => set({ type: v, genre: '' }) }, l))),
@@ -776,7 +777,10 @@ async function discoverView(q, live) {
 
   const minVotes = settings().minVotes;
   const today = new Date().toISOString().slice(0, 10);
-  const params = { with_genres: [genre, anim === 'only' ? '16' : ''].filter(Boolean).join(','), without_genres: anim === 'live' ? '16' : '', with_origin_country: country, with_keywords: keyword };
+  const themeIds = theme ? await tmdb.themeKeywords(theme) : null;
+  if (!live()) return;
+  const withKeywords = theme ? (keyword ? `${keyword},${themeIds[0]}` : themeIds.join('|')) : keyword;
+  const params = { with_genres: [theme ? '' : genre, anim === 'only' ? '16' : ''].filter(Boolean).join(','), without_genres: anim === 'live' ? '16' : '', with_origin_country: country, with_keywords: withKeywords };
   const df = type === 'movie' ? 'primary_release_date' : 'first_air_date';
   if (decade) { params[df + '.gte'] = `${decade}-01-01`; params[df + '.lte'] = `${+decade + 9}-12-31`; }
   const tvScale = type === 'tv' ? 0.4 : 1;
@@ -792,8 +796,8 @@ async function discoverView(q, live) {
     ? [{ params: { ...params, sort_by: 'vote_count.desc', 'vote_count.gte': type === 'tv' ? 30 : 80 }, page: 1, total: Infinity },
        { params: { ...params, sort_by: 'vote_average.desc', 'vote_count.gte': type === 'tv' ? 60 : 150 }, page: 1, total: Infinity }]
     : [{ params, page: 1, total: Infinity }];
-  const gNames = genre ? imdbGenres([+genre]) : null;
-  const tasteState = { next: 0, done: !promising || !!country || !!keyword || type === 'tv' || !tasteData()?.total };
+  const gNames = genre && !theme ? imdbGenres([+genre]) : null;
+  const tasteState = { next: 0, done: !promising || !!country || !!keyword || !!theme || type === 'tv' || !tasteData()?.total };
   const tasteFilter = (t) => (!gNames || t.genres.some(g => gNames.includes(g))) && (!decade || (t.year >= +decade && t.year <= +decade + 9))
     && (anim !== 'live' || !t.genres.includes('Animation')) && (anim !== 'only' || t.genres.includes('Animation'));
   const mixOn = promising && !anim && genre !== '16';
@@ -868,7 +872,7 @@ async function discoverView(q, live) {
     statText ? h('div.mono.dim', statText) : null,
     controls),
   h('section.section', h('header', h('h2.sec', SORTS.find(s => s[0] === sort)[1], countEl)),
-    promising ? h('p.note', (country || keyword || type === 'tv'
+    promising ? h('p.note', (country || keyword || theme || type === 'tv'
       ? 'The best-known and top-rated titles in this slice, ordered by how people with your taste rated them.'
       : 'Ordered by how people whose ratings resemble yours rated them, then checked against your rules.')
       + (mixOn ? ' Live action and animation are mixed; use the switch for one or the other.' : '')) : null,
@@ -879,7 +883,7 @@ async function discoverView(q, live) {
     const path = [];
     if (type === 'tv') path.push(['Series', '#/discover?type=tv']);
     if (country) { path.push(['Countries', '#/countries']); acc.country = country; path.push([countryName(country), link(acc)]); }
-    if (genre) { if (!country) path.push(['Genres', '#/genres' + (type === 'tv' ? '?type=tv' : '')]); acc.genre = genre; path.push([genreName(+genre), link(acc)]); }
+    if (genre) { if (!country) path.push(['Genres', '#/genres' + (type === 'tv' ? '?type=tv' : '')]); acc.genre = genre; path.push([genreName(genre), link(acc)]); }
     if (decade) { if (!country && !genre) path.push(['Decades', '#/decades']); acc.decade = decade; path.push([decade + 's', link(acc)]); }
     if (keyword) { acc.keyword = keyword; acc.kwname = kwname; path.push([`“${kwname}”`, link(acc)]); }
     if (!path.length) path.push(['All films', null]);
@@ -947,8 +951,9 @@ async function genresView(q, live) {
   document.title = 'Genres · Cinema';
   const type = q.get('type') === 'tv' ? 'tv' : 'movie';
   const prof = getProfile();
-  const list = type === 'tv' ? TV_GENRES : MOVIE_GENRES;
+  const list = withThemes(type === 'tv' ? TV_GENRES : MOVIE_GENRES);
   const stats = (id) => {
+    if (isTheme(id)) return undefined;
     const names = imdbGenres([id]);
     const items = prof.entries.filter(e => e.genres.some(g => names.includes(g)));
     if (!items.length) return null;
@@ -956,7 +961,7 @@ async function genresView(q, live) {
   };
   show(h('h1.h-display', 'Genres'),
     h('div.seg', [['movie', 'Films'], ['tv', 'Series']].map(([v, l]) => h('button' + (type === v ? '.on' : ''), { type: 'button', onclick: () => go('/genres', { type: v }) }, l))),
-    h('div.picklist', list.map(([id, name]) => h('a.pick', { href: `#/discover?type=${type}&genre=${id}` }, h('span.p-n', name), statFor(stats(id))))));
+    h('div.picklist', list.map(([id, name]) => { const st = stats(id); return h('a.pick', { href: `#/discover?type=${type}&genre=${id}` }, h('span.p-n', name), st === undefined ? h('span.p-s', 'seasonal') : statFor(st)); })));
   crumbs(['Genres', null]);
 }
 

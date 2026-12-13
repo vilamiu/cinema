@@ -1,6 +1,6 @@
 // TMDB client: auth, request cache, compact "facts" per title for the rule engine.
 import { store } from './store.js';
-import { limiter, yearOf } from './util.js';
+import { limiter, yearOf, THEMES } from './util.js';
 
 const BASE = 'https://api.themoviedb.org/3';
 export const IMG = 'https://image.tmdb.org/t/p/';
@@ -59,6 +59,19 @@ export function find(imdb, opts) { return api(`/find/${imdb}`, { external_source
 export function countries() { return api('/configuration/countries', { language: 'en-US' }); }
 export function discover(type, params) { return api(`/discover/${type}`, { include_adult: 'false', ...params }); }
 export function keywordSearch(q) { return api('/search/keyword', { query: q }); }
+
+// TMDB keyword ids for a theme (e.g. Christmas), looked up by name once and cached for 30 days.
+export async function themeKeywords(themeId) {
+  const t = THEMES[themeId];
+  const hit = store.get('kw:' + themeId);
+  if (hit?.ids?.length && Date.now() - hit.at < 30 * 864e5) return hit.ids;
+  const want = new Set(t.keywords);
+  const pages = await Promise.all(t.queries.flatMap(q => [1, 2].map(page => api('/search/keyword', { query: q, page }).catch(e => { if (e instanceof AuthError) throw e; return { results: [] }; }))));
+  let ids = [...new Set(pages.flatMap(r => r.results || []).filter(k => want.has(String(k.name).toLowerCase())).map(k => k.id))];
+  if (!ids.length) ids = t.fallback.slice();
+  else store.set('kw:' + themeId, { ids, at: Date.now() });
+  return ids;
+}
 
 // ---------- Facts: the compact record the rule engine reads ----------
 export function factsFrom(d, type) {

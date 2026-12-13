@@ -62,7 +62,25 @@ export const TV_GENRES = [
   [10759, 'Action & Adventure'], [16, 'Animation'], [35, 'Comedy'], [80, 'Crime'], [99, 'Documentary'], [18, 'Drama'],
   [10751, 'Family'], [9648, 'Mystery'], [10765, 'Sci-Fi & Fantasy'], [10768, 'War & Politics'], [37, 'Western'],
 ];
+// Themes: "genres" TMDB doesn't have, found through its keywords instead. Shown in the genre lists by name order.
+export const THEMES = {
+  christmas: {
+    name: 'Christmas',
+    queries: ['christmas', 'santa claus', 'xmas'],
+    keywords: ['christmas', 'christmas eve', 'christmas party', 'christmas tree', 'christmas present', 'christmas carol', 'christmas spirit',
+      'christmas magic', 'christmas morning', 'christmas holiday', 'christmas movie', 'christmas romance', 'christmas music', 'christmas story',
+      'christmas tradition', 'santa claus', 'xmas'],
+    fallback: [207317],
+  },
+};
+export const isTheme = (id) => Object.prototype.hasOwnProperty.call(THEMES, id);
+export function withThemes(list) {
+  return [...list, ...Object.entries(THEMES).map(([id, t]) => [id, t.name])].sort((a, b) => a[1].localeCompare(b[1]));
+}
+
 export function genreName(id) {
+  if (isTheme(id)) return THEMES[id].name;
+  id = +id;
   const g = MOVIE_GENRES.find(x => x[0] === id) || TV_GENRES.find(x => x[0] === id);
   return g ? g[1] : 'Genre ' + id;
 }
